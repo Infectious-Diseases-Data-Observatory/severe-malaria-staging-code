@@ -307,7 +307,7 @@ export_tree_pdf <- function(viz, file) {
 
 # ---- Function 18: Draw a tree exactly as stored in the relevant node and leaf tables ----
 draw_tree_graph <- function(node_df, leaf_paths, leaf_probs, leaf_members, thresh,
-                            root_gap = 0, base_nodesep = 0.25, base_ranksep = 0.60,
+                            root_gap = 0, base_nodesep = 0.18, base_ranksep = 0.60,
                             t_label_distance_by_depth = c("0" = 3, "1" = 3, "2" = 3,
                                                           "3" = 3),
                             f_label_distance_by_depth = c("0" = 3, "1" = 3, "2" = 3,
@@ -444,7 +444,7 @@ draw_tree_graph <- function(node_df, leaf_paths, leaf_probs, leaf_members, thres
       # Graphviz code for this leaf
       dot <<- c(dot, sprintf('%s [label = "%s", shape = triangle, style = "filled",
                              fillcolor = "%s", fontcolor = "%s", fixedsize = true,
-                             fontsize = 15, width = 1.65, height = 1.30, margin = 0.03];',
+                             fontsize = 15, width = 1.50, height = 1.20, margin = 0.03];',
                              leaf_dot_id, lab, fill, font))
 
       return(leaf_dot_id)

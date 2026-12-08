@@ -27,105 +27,190 @@ dat_hierarchical <- fread(HIERARCHICAL_FILE)
 dat_hierarchical <- dat_hierarchical[.imp == min(.imp)]
 ```
 
-```{r create = FALSE}
+```{r create, include = FALSE}
+# ---- Prepare mortality data ----
 AQ_binary <- dat_hierarchical[trial == "AQUAMAT" & outcome %in% c(0, 1) &
-                              is.finite(mu_age) & is.finite(sigma_age),
-                              .(ID, outcome, mu_age, sigma_age)]
+                              is.finite(mu_age) & is.finite(sigma_age) & !is.na(site),
+                              .(ID, outcome, mu_age, sigma_age, site)]
 
 SQ_binary <- dat_hierarchical[trial == "SEAQUAMAT" & outcome %in% c(0, 1) &
-                              is.finite(mu_age) & is.finite(sigma_age),
-                              .(ID, outcome, mu_age, sigma_age)]
+                              is.finite(mu_age) & is.finite(sigma_age) & !is.na(site),
+                              .(ID, outcome, mu_age, sigma_age, site)]
 
-sigma_lower <- floor(min(c(AQ_binary$sigma_age, SQ_binary$sigma_age), na.rm = TRUE))
-sigma_upper <- ceiling(max(c(AQ_binary$sigma_age, SQ_binary$sigma_age), na.rm = TRUE))
+# Treat site as a categorical variable
+AQ_binary[, site := factor(site)]
+SQ_binary[, site := factor(site)]
+
+# Check the number of sites in each trial
+cat("AQUAMAT sites:", nlevels(AQ_binary$site), "\n")
+cat("SEAQUAMAT sites:", nlevels(SQ_binary$site), "\n")
+
+stopifnot(nlevels(AQ_binary$site) >= 2)
+stopifnot(nlevels(SQ_binary$site) >= 2)
+
+# Check patient records
+stopifnot(!anyDuplicated(AQ_binary$ID))
+stopifnot(!anyDuplicated(SQ_binary$ID))
+
+# Set common dispersion limits
+sigma_lower <- floor(min(c(AQ_binary$sigma_age, SQ_binary$sigma_age)))
+sigma_upper <- ceiling(max(c(AQ_binary$sigma_age, SQ_binary$sigma_age)))
 ```
 
-```{r apply = FALSE}
-# Apply generalised additive model function with outcome as dependent variable
-# & mu_age & sigma_age as smooth terms
+```{r apply, include = FALSE}
+# ---- Fit mortality GAMs ----
+# Fit the original model
 apply_gam <- function(my_binary) {
-  mgcv::gam(outcome ~ s(mu_age, bs = "cc", k = 10) + s(sigma_age, k = 10),
-            data = my_binary, family = binomial(), method = "REML",
+  mgcv::gam(outcome ~ s(mu_age, bs = "cc", k = 10) + s(sigma_age, k = 10), data = my_binary,
+            family = binomial(link = "logit"), method = "REML", knots = list(mu_age = c(0, 48)))
+}
+
+# Fit the site-adjusted model
+apply_gam_site <- function(my_binary) {
+  mgcv::gam(outcome ~ s(mu_age, bs = "cc", k = 10) + s(sigma_age, k = 10) + s(site, bs = "re"),
+            data = my_binary, family = binomial(link = "logit"), method = "REML",
             knots = list(mu_age = c(0, 48)))
 }
 
-# Save models to extract data from later
+# Retain the original models
 AQ_binary_model <- apply_gam(AQ_binary)
 SQ_binary_model <- apply_gam(SQ_binary)
+
+# Fit the revised models
+AQ_site_model <- apply_gam_site(AQ_binary)
+SQ_site_model <- apply_gam_site(SQ_binary)
 ```
 
 ```{r model_summary, echo = FALSE}
-# Summarise parasite age and mortality GAMs
-cat("\nAQUAMAT mortality model\n")
+# ---- Summarise mortality models ----
+cat("\nAQUAMAT: original model\n")
 print(summary(AQ_binary_model))
 
-cat("\nSEAQUAMAT mortality model\n")
+cat("\nAQUAMAT: site-adjusted model\n")
+print(summary(AQ_site_model))
+
+cat("\nSEAQUAMAT: original model\n")
 print(summary(SQ_binary_model))
 
-# Summarise parasite age parameters by trial
-parameter_summary <- rbindlist(list(AQ_binary[, .(Trial = "AQUAMAT", N = .N,
-                                                  Deaths = sum(outcome == 1),
-                                                  Median_sigma = median(sigma_age),
-                                                  Mu_5pct = as.numeric(quantile(mu_age,
-                                                                                0.05)),
-                                                  Mu_95pct = as.numeric(quantile(mu_age,
-                                                                                 0.95)))],
-                                    SQ_binary[, .(Trial = "SEAQUAMAT", N = .N,
-                                                  Deaths = sum(outcome == 1),
-                                                  Median_sigma = median(sigma_age),
-                                                  Mu_5pct = as.numeric(quantile(mu_age,
-                                                                                0.05)),
-                                                  Mu_95pct = as.numeric(quantile(mu_age,
-                                                                                 0.95)))]))
-print(parameter_summary)
+cat("\nSEAQUAMAT: site-adjusted model\n")
+print(summary(SQ_site_model))
+
+# Compare model fit
+model_comparison <- data.table(Trial = rep(c("AQUAMAT", "SEAQUAMAT"), each = 2),
+                               Model = rep(c("Original", "Site-adjusted"), 2),
+                               AIC = c(AIC(AQ_binary_model), AIC(AQ_site_model),
+                                       AIC(SQ_binary_model), AIC(SQ_site_model)),
+                               Deviance_explained = c(summary(AQ_binary_model)$dev.expl,
+                                                      summary(AQ_site_model)$dev.expl,
+                                                      summary(SQ_binary_model)$dev.expl,
+                                                      summary(SQ_site_model)$dev.expl))
+
+print(model_comparison)
+
+# Summarise mortality by site
+site_summary <- rbindlist(list(AQ_binary[, .(N = .N, Deaths = sum(outcome == 1)),
+                                         by = site][, Trial := "AQUAMAT"],
+                               SQ_binary[, .(N = .N, Deaths = sum(outcome == 1)),
+                                         by = site][, Trial := "SEAQUAMAT"]), use.names = TRUE)
+
+setcolorder(site_summary, c("Trial", "site", "N", "Deaths"))
+setorder(site_summary, Trial, site)
+
+print(site_summary)
 ```
 
-```{r predict = FALSE}
-# ---- Create prediction curves ----
-# Predict mortality across mu_age while holding sigma_age
-# at its study-specific median
-predict_mu_curve <- function(my_binary, my_model) {
-  prediction_data <- data.frame(mu_age = seq(0, 48, length.out = 481),
-                                sigma_age = median(my_binary$sigma_age))
+```{r predict, include = FALSE}
+# ---- Create site-adjusted prediction curves ----
+library(MASS)
 
-  prediction <- predict(my_model, newdata = prediction_data, type = "link", se.fit = TRUE)
+# Set the number of coefficient simulations
+N_SIM <- 1000L
+set.seed(123)
 
-  prediction_data$fit <- plogis(prediction$fit)
-  prediction_data$lower <- plogis(prediction$fit - 1.96*prediction$se.fit)
-  prediction_data$upper <- plogis(prediction$fit + 1.96*prediction$se.fit)
-
-  prediction_data
-}
-
+# Calculate the circular mean of parasite age
 circular_mean_48 <- function(x) {
   theta <- 2*pi*x / 48
   phase <- atan2(mean(sin(theta)), mean(cos(theta)))
   (phase %% (2*pi)) * 48 / (2*pi)
 }
 
-# Predict mortality across sigma_age while holding mu_age
-# at a study-specific reference value
-predict_sigma_curve <- function(my_binary, my_model) {
-  sigma_lower <- floor(min(my_binary$sigma_age, na.rm = TRUE))
-  sigma_upper <- ceiling(max(my_binary$sigma_age, na.rm = TRUE))
-  mu_reference <- circular_mean_48(my_binary$mu_age)
+# Calculate site-standardised mortality probabilities
+predict_site_curve <- function(my_binary, my_model, predictor = c("mu_age", "sigma_age"),
+                               n = 201) {
 
-  prediction_data <- data.frame(mu_age = mu_reference,
-                                sigma_age = seq(sigma_lower, sigma_upper, length.out = 201))
+  predictor <- match.arg(predictor)
 
-  prediction <- predict(my_model, newdata = prediction_data, type = "link", se.fit = TRUE)
-  prediction_data$fit <- plogis(prediction$fit)
+  # Define the prediction range
+  if (predictor == "mu_age") {
+    x <- seq(0, 48, length.out = n)
+    mu <- x
+    sigma <- rep(median(my_binary$sigma_age), n)
+  } else {
+    x <- seq(min(my_binary$sigma_age), max(my_binary$sigma_age), length.out = n)
+    mu <- rep(circular_mean_48(my_binary$mu_age), n)
+    sigma <- x
+  }
 
-  prediction_data$lower <- plogis(prediction$fit - 1.96*prediction$se.fit)
-  prediction_data$upper <- plogis(prediction$fit + 1.96*prediction$se.fit)
-  prediction_data
+  # Calculate the observed site weights
+  site_weights <- prop.table(table(my_binary$site))
+  sites <- names(site_weights)
+
+  # Simulate coefficients from the fitted GAM
+  beta <- coef(my_model)
+  V <- vcov(my_model, unconditional = TRUE)
+
+  beta_sim <- MASS::mvrnorm(n = N_SIM, mu = beta, Sigma = V)
+
+  # Store site-standardised predictions
+  fitted_risk <- numeric(n)
+  simulated_risk <- matrix(0, nrow = n, ncol = N_SIM)
+
+  # Average predicted probabilities across sites
+  for (s in sites) {
+
+    newdata <- data.frame(mu_age = mu, sigma_age = sigma,
+                          site = factor(rep(s, n), levels = levels(my_binary$site)))
+
+    # Obtain the GAM linear predictor matrix
+    X <- predict(my_model, newdata = newdata, type = "lpmatrix")
+
+    # Calculate fitted mortality probabilities
+    fitted_site <- plogis(drop(X %*% beta))
+
+    # Calculate simulated mortality probabilities
+    simulated_site <- plogis(X %*% t(beta_sim))
+
+    # Weight predictions by site frequency
+    w <- as.numeric(site_weights[s])
+
+    fitted_risk <- fitted_risk + w * fitted_site
+    simulated_risk <- simulated_risk + w * simulated_site
+  }
+
+  # Calculate pointwise confidence intervals
+  lower <- apply(simulated_risk, 1, quantile, probs = 0.025)
+  upper <- apply(simulated_risk, 1, quantile, probs = 0.975)
+
+  # Return the prediction curve
+  result <- data.frame(x = x, fit = fitted_risk, lower = lower, upper = upper)
+
+  names(result)[1] <- predictor
+  result
 }
 
-AQ_mu_curve <- predict_mu_curve(AQ_binary, AQ_binary_model)
-SQ_mu_curve <- predict_mu_curve(SQ_binary, SQ_binary_model)
+# Generate site-adjusted mean-age curves
+set.seed(101)
+AQ_mu_curve <- predict_site_curve(AQ_binary, AQ_site_model, predictor = "mu_age", n = 481)
 
-AQ_sigma_curve <- predict_sigma_curve(AQ_binary, AQ_binary_model)
-SQ_sigma_curve <- predict_sigma_curve(SQ_binary, SQ_binary_model)
+set.seed(102)
+SQ_mu_curve <- predict_site_curve(SQ_binary, SQ_site_model, predictor = "mu_age", n = 481)
+
+# Generate site-adjusted dispersion curves
+set.seed(103)
+AQ_sigma_curve <- predict_site_curve(AQ_binary, AQ_site_model, predictor = "sigma_age")
+
+set.seed(104)
+SQ_sigma_curve <- predict_site_curve(SQ_binary, SQ_site_model, predictor = "sigma_age")
 ```
 
 ```{r plot, echo = FALSE, message = FALSE, warning = FALSE}
@@ -154,7 +239,7 @@ plot_mu <- ggplot() +
   geom_line(data = SQ_mu_curve, aes(x = mu_age, y = fit, colour = "SEAQUAMAT"),
             linewidth = 0.7) +
   scale_colour_manual(values = c("AQUAMAT" = col[1], "SEAQUAMAT" = col[3]), name = NULL) +
-  xlab("Mean parasite age (h)") + ylab("Fitted probability of death") +
+  xlab("Mean parasite age (h)") + ylab("Site-standardised probability of death") +
   scale_x_continuous(breaks = seq(0, 48, 4), expand = c(0, 0)) +
   scale_y_continuous(labels = scales::label_percent(accuracy = 1),
                      breaks = seq(0, 0.60, by = 0.10), expand = c(0, 0)) +
@@ -173,7 +258,7 @@ plot_sigma <- ggplot() +
   geom_line(data = SQ_sigma_curve, aes(x = sigma_age, y = fit, colour = "SEAQUAMAT"),
             linewidth = 0.7) +
   scale_colour_manual(values = c("AQUAMAT" = col[1], "SEAQUAMAT" = col[3]), name = NULL) +
-  xlab("Parasite age standard deviation (h)") + ylab("Fitted probability of death") +
+  xlab("Parasite age standard deviation (h)") + ylab("Site-standardised probability of death") +
   scale_x_continuous(breaks = seq(floor(sigma_lower/2)*2, ceiling(sigma_upper/2)*2, 2),
                      expand = c(0, 0)) +
   scale_y_continuous(labels = scales::label_percent(accuracy = 1),

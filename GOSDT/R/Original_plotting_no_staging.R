@@ -228,7 +228,7 @@ node_id <- function(path) {
   if (identical(path, "")) {
     "root"
 
-    # Replace non-alphanumeric characters with underscores
+  # Replace non-alphanumeric characters with underscores
   } else {
     paste0("n_", gsub("[^A-Za-z0-9]", "_", path))
   }

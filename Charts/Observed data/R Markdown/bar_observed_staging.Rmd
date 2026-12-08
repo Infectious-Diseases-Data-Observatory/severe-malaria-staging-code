@@ -42,7 +42,7 @@ prep_stage_dist <- function(my_dataset, my_trial) {
   d[, (stage_cols) := lapply(.SD, function(x) {x / total_stage}), .SDcols = stage_cols]
 
   # Convert outcome to labels
-  d[, Key := ifelse(outcome == 1, "Deaths", "Survivors")]
+  d[, Key := ifelse(outcome == 1, "Died", "Survived")]
 
   # Calculate group means
   stage_dist <- d[, lapply(.SD, mean), by = Key, .SDcols = stage_cols]
@@ -53,11 +53,11 @@ prep_stage_dist <- function(my_dataset, my_trial) {
 
   # Add readable stage labels
   reshape[, Stage := factor(Stage, levels = stage_cols,
-                            labels = c("Tiny rings", "Small rings", "Large rings",
-                                       "Early troph.", "Mid troph.", "Late troph.",
+                            labels = c("Tiny\nrings", "Small\nrings", "Large\nrings",
+                                       "Early\ntroph.", "Mid\ntroph.", "Late\ntroph.",
                                        "Schizonts"))]
 
-  reshape[, Key := factor(Key, levels = c("Survivors", "Deaths"))]
+  reshape[, Key := factor(Key, levels = c("Survived", "Died"))]
   return(list(data = reshape, n = nrow(d)))
 }
 
@@ -72,38 +72,40 @@ SQ_reshape <- SQ_result$data
 SQ_n <- SQ_result$n
 ```
 
-
 ```{r bar, echo = FALSE}
 library(ggplot2)
 
-# State IDDO colours
-AQ_col <- c("#E31B23", "#7A3B7B")
-SQ_col <- c("#E37210", "#1481E7")
+# Use the same colours for both trials
+outcome_col <- c("Survived" = "#1481E7",
+                 "Died" = "#E31B23")
 
 # Plot stage distributions without internal titles
-plot_bar <- function(my_reshape, my_col) {
-
+plot_bar <- function(my_reshape) {
   plot <- ggplot(my_reshape, aes(x = Stage, y = Percentage, fill = Key)) +
-    geom_col(position = "dodge") +
-    scale_fill_manual(values = c("Survivors" = my_col[1], "Deaths" = my_col[2]),
-                      name = NULL) +
-    scale_x_discrete(expand = c(0, 0)) +
-    scale_y_continuous(labels = scales::percent, breaks = seq(0, 0.5, 0.1),
-                       limits = c(0, 0.51), expand = c(0, 0)) +
-    labs(x = NULL, y = "Mean peripheral stage proportion (%)") +
-    theme_bw(base_size = 12) +
-    theme(axis.title.y = element_text(size = 12),
-          axis.text.x = element_text(size = 11, angle = 35, vjust = 1, hjust = 1),
-          axis.text.y = element_text(size = 10), legend.text = element_text(size = 11),
-          legend.position = "top", panel.grid.minor = element_blank(),
-          plot.margin = margin(8, 8, 8, 8))
+    geom_col(position = position_dodge(width = 0.9), width = 0.8) +
+    scale_fill_manual(values = outcome_col, name = NULL) +
+    scale_x_discrete(expand = expansion(mult = c(0.02, 0.02))) +
+    scale_y_continuous(labels = scales::label_percent(accuracy = 1),
+                       breaks = seq(0, 0.5, 0.1), limits = c(0, 0.55),
+                       expand = expansion(mult = c(0, 0))) +
+    labs(x = "Observed parasite developmental stage",
+         y = "Mean proportion of peripheral parasites") +
+    theme_bw(base_size = 14) +
+    theme(axis.title.x = element_text(size = 13, margin = margin(t = 12)),
+      axis.title.y = element_text(size = 13, margin = margin(r = 10)),
+      axis.text.x = element_text(size = 12, angle = 0, vjust = 0.5, hjust = 0.5, lineheight = 0.9),
+      axis.text.y = element_text(size = 12), legend.text = element_text(size = 12),
+      legend.position = "top", panel.grid.minor = element_blank(),
+      plot.margin = margin(10, 12, 10, 12))
 
-  print(plot)
+  return(plot)
 }
 
 # AQUAMAT
-plot_bar(AQ_reshape, AQ_col)
+print(plot_bar(AQ_reshape))
+ggsave("Fig2a_AQ_bar.pdf", plot = plot_bar(AQ_reshape), width = 7, height = 5, device = cairo_pdf)
 
 # SEAQUAMAT
-plot_bar(SQ_reshape, SQ_col)
+print(plot_bar(SQ_reshape))
+ggsave("Fig2b_SQ_bar.pdf", plot = plot_bar(SQ_reshape), width = 7, height = 5, device = cairo_pdf)
 ```

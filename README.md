@@ -26,19 +26,26 @@ Where applicable, `Complete case/` contains analyses restricted to patients with
 
 The `Charts/` directory contains R Markdown scripts used to generate figures for the manuscript and supplementary material.
 
-Scripts are organised into `Complete case/R Markdown/` and `Imputed/R Markdown/`.
+Scripts are organised into `Observed data/`, `Complete case/R Markdown/`, and `Imputed/R Markdown/`. The observed data scripts generate figures directly from peripheral microscopy, while the complete-case and imputed scripts include visualisations of inferred parasite age and its associations with mortality.
 
 | Script | Description |
 |---|---|
-| `bar_observed_staging.Rmd` | Compares observed peripheral parasite stage distributions between survivors and patients who died. |
 | `bar_observed_vs_predicted.Rmd` | Compares observed peripheral stage proportions with predictions from the hierarchical parasite age model. |
-| `heatmap_mu_age.Rmd` | Visualises inferred parasite age distributions across patients in AQUAMAT and SEAQUAMAT. |
-| `PfHRP2_vs_parasitaemia.Rmd` | Examines the relationship between plasma PfHRP2 concentration and peripheral parasitaemia. |
-| `scatter_mu_sigma.Rmd` | Visualises the relationship between estimated mean parasite age and parasite age standard deviation. |
-| `spline_regression.Rmd` | Examines associations between inferred parasite age parameters and mortality using generalised additive models. |
+| `heatmap_mu_age.Rmd` | Generates observed peripheral staging heatmaps and inferred parasite age heatmaps, including the equal-width stage columns used in the main manuscript. |
+| `mean_age_vs_PfHRP2.Rmd` | Examines the relationship between inferred mean parasite age and plasma PfHRP2 concentration. |
+| `scatter_mu_sigma.Rmd` | Visualises the relationship between inferred mean parasite age and parasite age standard deviation. |
+| `spline_regression.Rmd` | Examines associations between inferred parasite age parameters and mortality using generalised additive models, including site-adjusted models. |
 | `stage_proportions_mortality.Rmd` | Examines associations between inferred latent parasite stage proportions and mortality. |
 
-Not all scripts are present in both analysis directories.
+The `Observed data/R Markdown/` directory contains:
+
+| Script | Description |
+|---|---|
+| `bar_observed_staging.Rmd` | Compares mean observed peripheral parasite stage proportions between survivors and patients who died in AQUAMAT and SEAQUAMAT. |
+| `PfHRP2_vs_parasitaemia.Rmd` | Examines the relationship between plasma PfHRP2 concentration and peripheral parasitaemia. |
+| `cohort_flow_diagrams.Rmd` | Generates patient selection flow diagrams for the primary multiply imputed and complete-case analyses. |
+
+Not all scripts are present in every analysis directory.
 
 Generated figures, rendered Markdown documents, and other outputs are excluded from the public repository.
 
@@ -60,6 +67,8 @@ The sequestration weights were calculated using patients with complete staging o
 The original and imputed patient datasets, along with generated results and diagnostic outputs, are excluded from the public repository.
 
 ### GOSDT
+
+Parasite staging predictors were retained in 17 of the 20 final pruned trees. Repeated held-out validation showed a modest improvement in mean balanced accuracy from 76.3% without staging to 76.8% with staging. The selected tree from imputation 13 and its independently refitted non-staging counterpart are presented in the supplementary material accompanying the manuscript.
 
 The GOSDT analyses used binary candidate predictors derived from clinical, laboratory, and parasite staging variables. To assess the incremental predictive contribution of parasite staging, models incorporating staging predictors were compared with models independently refitted without staging predictors. Predictive performance was assessed using held-out validation, including 20 repeated stratified train-test partitions across the multiply imputed datasets.
 
@@ -144,10 +153,10 @@ The `Staging-Sequestration/` directory contains R and R Markdown code examining 
 
 | Script | Description |
 |---|---|
-| `Staging_sequestration_analysis.R` | Estimates total, circulating, and sequestered parasite biomass using plasma PfHRP2 and peripheral parasitaemia. Examines associations with mean parasite age and parasite age standard deviation using multiply imputed regression models, with complete-case and other sensitivity analyses. |
+| `Staging_sequestration_analysis.R` | Estimates total, circulating, and sequestered parasite biomass using plasma PfHRP2 and peripheral parasitaemia. Examines associations with inferred parasite age using multiply imputed regression models, nested model comparisons, complete-case analyses, and sensitivity analyses excluding patients with negative estimated sequestered biomass. Also generates descriptive biomass curves and a plot comparing peripheral parasitaemia with estimated sequestered biomass. |
 | `Quartiles_sequestered_biomass.Rmd` | Compares posterior latent parasite age distributions across quartiles of estimated sequestered biomass, including sensitivity analyses using alternative biomass conversion coefficients and PfHRP2 inclusion criteria. |
 
-The analysis uses 20 multiply imputed datasets and the published Hendriksen and Dondorp biomass conversion coefficients. Regression models assess whether inferred parasite age parameters provide additional information about estimated biomass beyond observed peripheral microscopy.
+The primary analysis uses 20 multiply imputed datasets and the biomass conversion coefficient described by Hendriksen et al. Regression models assess whether inferred parasite age parameters provide additional information about estimated biomass beyond observed peripheral microscopy.
 
 The inferred parasite age distributions are conditional on the fixed sequestration assumptions used in the hierarchical staging models. Associations with estimated biomass should therefore not be interpreted as independent biological validation of sequestration.
 
@@ -160,6 +169,8 @@ Most R and Python scripts use paths relative to the repository root. Some R Mark
 The `examples.R` scripts contain placeholders for patient identifiers rather than identifiers from the original study datasets.
 
 The repository is intended to provide transparency about the statistical methods and computational procedures used in the study. It is not a self-contained, executable reproduction package.
+
+Some preprocessing and predictor threshold selection were performed before the held-out validation partitions, so the reported validation results should not be interpreted as independent validation of the entire modelling workflow.
 
 ## Software requirements
 

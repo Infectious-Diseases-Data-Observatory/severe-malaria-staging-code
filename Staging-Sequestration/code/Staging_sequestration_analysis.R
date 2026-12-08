@@ -1088,15 +1088,23 @@ assert(all(common_all$biomass_lower >= log_limits[1] &
 
 cat("Common logarithmic biomass axis validation completed.\n")
 
+
 # Publication theme
-journal_theme <- theme_bw(base_size = 13) +
+journal_theme <- theme_bw(base_size = 14) +
   theme(plot.title = element_blank(), plot.subtitle = element_blank(),
-        axis.title = element_text(size = 12, colour = "grey20"),
-        axis.text = element_text(size = 11, colour = "grey20"),
+        axis.title = element_text(size = 14, colour = "grey20"),
+        axis.title.x = element_text(margin = margin(t = 8)),
+        axis.title.y = element_text(margin = margin(r = 8)),
+        axis.text = element_text(size = 12, colour = "grey20"),
         panel.grid.major = element_line(colour = "grey93", linewidth = 0.25),
         panel.grid.minor = element_blank(),
         panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.35),
-        plot.margin = margin(10, 12, 10, 22))
+        plot.margin = margin(8, 10, 8, 10))
+
+# Labels for the three biomass estimates
+BIOMASS_LABELS <- c(total_log10 = "Total parasite biomass",
+                    circulating_log10 = "Circulating parasite biomass",
+                    sequestered_asinh = "Sequestered parasite biomass")
 
 # Plot publication curves, optionally including patient observations
 plot_one <- function(dat, outcome_name, predictor = c("age", "sd"),
@@ -1108,7 +1116,7 @@ plot_one <- function(dat, outcome_name, predictor = c("age", "sd"),
   assert(nrow(z) > 0L, paste("Missing regression curve:", outcome_name))
 
   if (predictor == "age") {
-    x_label <- "Mean parasite age (h; 48-hour cycle)"
+    x_label <- "Mean parasite age (h)"
     x_limits <- c(0, 48)
     x_breaks <- seq(0, 48, 6)
     rug_data <- ages_once
@@ -1147,9 +1155,10 @@ plot_one <- function(dat, outcome_name, predictor = c("age", "sd"),
         geom_rug(data = rug_data, aes(x = .data[[rug_col]]), inherit.aes = FALSE,
                  sides = "b", colour = AQ_RUG, alpha = 0.095, linewidth = 0.25)}} +
     scale_x_continuous(breaks = x_breaks, limits = x_limits, expand = c(0, 0)) +
-    scale_y_log10(labels = scales::label_scientific()) +
+    scale_y_log10(breaks = c(1e10, 3e10, 1e11), labels = expression(10^10, 3 %*% 10^10, 10^11)) +
     coord_cartesian(ylim = log_limits, expand = FALSE) +
-    labs(x = x_label, y = "Biomass (parasites/kg; log scale)") + journal_theme
+    labs(x = x_label, y = paste0(BIOMASS_LABELS[[outcome_name]], "\n(parasites/kg)")) +
+    journal_theme
 }
 
 # Export six publication figures
@@ -1217,3 +1226,113 @@ cat("Primary cohort:", uniqueN(primary$ID), "patients\n")
 cat("Complete-case cohort:", uniqueN(cc$ID), "patients\n")
 cat("Publication and presentation figures:", FIG_OUT, "\n")
 cat("Analysis tables:", CSV_OUT, "\n")
+
+# ---- Supplementary figure: Peripheral parasitaemia and estimated sequestered biomass ----
+parasitaemia_seq <- main[, .(parasitaemia = median(parasitaemia), mu_age = first(mu_age),
+                             sequestered_median = median(sequestered_raw_per_kg)), by = ID]
+
+# Check that the observations are valid and unique
+assert(nrow(parasitaemia_seq) == uniqueN(primary$ID),
+       "Incorrect number of patients in exploratory figure")
+
+assert(all(is.finite(parasitaemia_seq$parasitaemia) & parasitaemia_seq$parasitaemia > 0 &
+           is.finite(parasitaemia_seq$mu_age) & is.finite(parasitaemia_seq$sequestered_median)),
+       "Invalid parasitaemia or biomass values")
+
+# Summarise negative estimated sequestered biomass
+exploratory_summary <- parasitaemia_seq[, .(patients = .N,
+                                            negative_estimates = sum(sequestered_median < 0),
+                                            negative_percent = 100 * mean(sequestered_median < 0),
+                                            median_parasitaemia = median(parasitaemia),
+                                            median_sequestered = median(sequestered_median))]
+
+print(exploratory_summary)
+fwrite(exploratory_summary, file.path(CSV_OUT, "parasitaemia_sequestration_summary.csv"))
+
+# Plot using the inverse hyperbolic sine transformation
+# This retains negative, zero and positive biomass estimates
+parasitaemia_seq[, sequestered_asinh_plot := asinh(sequestered_median / 1e11)]
+
+# Define y-axis tick positions in parasites/kg
+biomass_breaks <- c(-1e12, -3e11, -1e11, 0, 1e11,  3e11,  1e12)
+biomass_break_labels <- c("-10^12", "-3 x 10^11", "-10^11", "0", "10^11", "3 x 10^11", "10^12")
+
+# Plot peripheral parasitaemia against estimated sequestered biomass
+p_parasitaemia_seq <- ggplot(parasitaemia_seq,
+  aes(x = parasitaemia, y = sequestered_asinh_plot)) +
+  geom_point(colour = "#C9343D", alpha = 0.35, size = 1.2) +
+  scale_x_log10(labels = scales::label_scientific()) +
+  scale_y_continuous(breaks = asinh(biomass_breaks / 1e11), labels = biomass_break_labels) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.4, colour = "grey40") +
+  labs(x = "Peripheral parasitaemia (parasites/µL)",
+       y = "Estimated sequestered biomass (parasites/kg)") +
+  theme_bw(base_size = 14) +
+  theme(axis.title = element_text(size = 13), axis.text = element_text(size = 11),
+        legend.title = element_text(size = 11), legend.text = element_text(size = 10),
+        panel.grid.minor = element_blank(), plot.margin = margin(10, 12, 10, 10))
+
+# Export as a vector PDF
+ggsave(filename = file.path(FIG_OUT, "parasitaemia_vs_sequestered_biomass.pdf"),
+       plot = p_parasitaemia_seq, width = 7, height = 5, units = "in", device = "pdf",
+       bg = "white")
+
+cat("\nSupplementary parasitaemia sequestration figure saved to:\n",
+    file.path(FIG_OUT, "parasitaemia_vs_sequestered_biomass.pdf"), "\n")
+
+# ---- Descriptive summary of negative estimated sequestered biomass ----
+# Check whether peripheral parasitaemia varies across imputations
+parasitaemia_check <- main[, .(n_values = uniqueN(parasitaemia), minimum = min(parasitaemia),
+                               maximum = max(parasitaemia)), by = ID]
+
+cat("Patients with varying parasitaemia across imputations:",
+    sum(parasitaemia_check$n_values > 1), "\n")
+
+diagnostic <- main[, .(parasitaemia = median(parasitaemia), pfhrp2 = first(hrp2_plasma),
+                       hct_median = median(hct), total_median = median(total_per_kg),
+                       circulating_median = median(circulating_per_kg),
+                       sequestered_median = median(sequestered_raw_per_kg),
+                       negative_imputations = sum(sequestered_raw_per_kg < 0)), by = ID]
+
+assert(nrow(diagnostic) == uniqueN(primary$ID), "Incorrect diagnostic cohort size")
+
+assert(all(diagnostic$negative_imputations >= 0 & diagnostic$negative_imputations <= 20),
+       "Invalid imputation counts")
+
+
+# Check the biomass identity within each imputation
+biomass_difference <- main$total_per_kg - main$circulating_per_kg
+
+assert(all(abs(main$sequestered_raw_per_kg - biomass_difference) <=
+           1e-8 * pmax(1, abs(main$total_per_kg), abs(main$circulating_per_kg))),
+       "Biomass components do not reconcile within imputations")
+
+# Classify negative estimates using the patient-level median
+diagnostic[, negative_estimate := sequestered_median < 0]
+
+# Descriptive 5th and 95th percentile thresholds
+pfhrp2_p05 <- quantile(diagnostic$pfhrp2, 0.05)
+parasitaemia_p95 <- quantile(diagnostic$parasitaemia, 0.95)
+
+diagnostic[, `:=`(low_pfhrp2 = pfhrp2 <= pfhrp2_p05,
+                  high_parasitaemia = parasitaemia >= parasitaemia_p95)]
+
+# Circulating-to-total biomass ratio (undefined when total biomass is zero)
+diagnostic[, circulating_total_ratio := fifelse(total_median > 0,
+                                                circulating_median / total_median, NA_real_)]
+
+# Compare negative and non-negative groups
+diagnostic_summary <- diagnostic[, .(patients = .N,
+                                     median_parasitaemia = median(parasitaemia),
+                                     median_pfhrp2 = median(pfhrp2),
+                                     median_hct = median(hct_median),
+                                     median_total_biomass = median(total_median),
+                                     median_circulating_biomass = median(circulating_median),
+                                     median_sequestered_biomass = median(sequestered_median),
+                                     high_parasitaemia_n = sum(high_parasitaemia),
+                                     low_pfhrp2_n = sum(low_pfhrp2),
+                                     both_extremes_n = sum(high_parasitaemia & low_pfhrp2),
+                                     negative_in_all_20_n = sum(negative_imputations == 20)),
+                                 by = negative_estimate]
+
+print(diagnostic_summary)
+fwrite(diagnostic_summary, file.path(CSV_OUT, "negative_sequestered_biomass_summary.csv"))

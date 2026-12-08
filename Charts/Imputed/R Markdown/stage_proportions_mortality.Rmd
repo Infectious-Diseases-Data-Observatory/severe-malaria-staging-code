@@ -140,7 +140,7 @@ plot_stage_mortality <- function(aq_curve, sq_curve, stage_variable, x_label) {
 
 # ---- Figure S2(a): Latent tiny rings ----
 plot_tiny <- plot_stage_mortality(AQ_tiny_curve, SQ_tiny_curve, "tring_latent",
-                                  "Latent tiny-ring proportion")
+                                  "Latent tiny ring proportion")
 print(plot_tiny)
 
 # ---- Figure S2(b): Latent MTS ----

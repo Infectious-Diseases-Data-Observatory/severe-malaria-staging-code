@@ -3,11 +3,11 @@ title: "Posterior Latent Parasite-Age Distributions"
 output: github_document
 ---
 
-These heatmaps show posterior latent parasite age distributions inferred by the hierarchical staging model under a fixed sequestration assumption. Parasite age is shown continuously across the 48-hour asexual cycle, with the corresponding microscopy stages labelled above the plots.
+These heatmaps show observed peripheral parasite staging and posterior latent parasite age distributions in AQUAMAT and SEAQUAMAT.
 
-The latent distribution represents the inferred underlying parasite population before accounting for sequestration from the peripheral circulation. It therefore includes both parasites represented in peripheral blood microscopy and infected red blood cells inferred to be sequestered and consequently underrepresented or absent from the peripheral blood sample.
+The observed heatmaps display the proportions of parasites classified into seven developmental stages by microscopy. Each column represents one stage, and patients are ordered by their observed mean developmental age, calculated from stage proportions and interval midpoints.
 
-Each row represents one patient. Colour represents the mean parasite density within each 0.1 hour age interval. Within each study, patients are ordered from bottom to top by increasing mean parasite age (`mu_age`).
+The latent heatmaps show continuous parasite age distributions inferred by the hierarchical staging model under fixed sequestration assumptions. Patients are ordered by inferred mean parasite age. These distributions represent the estimated underlying parasite population, including parasites inferred to be sequestered and underrepresented in peripheral blood.
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
@@ -225,7 +225,7 @@ setorder(patient_order_table, trial, mu_age, ID)
 patient_order_table[, patient_order := seq_len(.N), by = trial]
 ```
 
-```{r long-format, include = FALSE}
+```{r convert, include = FALSE}
 # ---- Plot data ----
 # Convert latent matrix to long format
 make_long_matrix <- function(mat, distribution_name) {
@@ -247,13 +247,12 @@ make_long_matrix <- function(mat, distribution_name) {
 plot_long <- make_long_matrix(latent_matrix, "Latent")
 ```
 
-```{r colour-limits, include = FALSE}
+```{r colour, include = FALSE}
 # Use the same colour scale for both trials
 FILL_MAX <- as.numeric(quantile(plot_long$percentage, probs = 0.995, na.rm = TRUE))
 ```
 
-
-```{r plot-function, include = FALSE}
+```{r plot, include = FALSE}
 # ---- Heatmap ----
 make_age_heatmap <- function(dat, trial_name, high_colour) {
   d <- dat[trial == trial_name]
@@ -275,8 +274,9 @@ make_age_heatmap <- function(dat, trial_name, high_colour) {
 
     # Shared colour scale for both trials
     scale_fill_gradient(low = "white", high = high_colour, limits = c(0, FILL_MAX),
-                        oob = scales::squish, name = "Parasite density\n(% per 0.1 h)") +
-    labs(x = "Parasite age (h)", y = "Patients ordered by mean parasite age") +
+                        oob = scales::squish,
+                        name = "Estimated parasite proportion\n(% per 0.1-h age bin)") +
+    labs(x = "Parasite age (h)", y = "Patients ordered by inferred mean parasite age") +
     theme_bw(base_size = 12) +
     theme(panel.grid = element_blank(),
 
@@ -299,10 +299,129 @@ make_age_heatmap <- function(dat, trial_name, high_colour) {
 }
 ```
 
-```{r aquamat, fig.width = 10, fig.height = 6}
+```{r aquamat, fig.width = 12, fig.height = 7}
 make_age_heatmap(plot_long, trial_name = "AQUAMAT", high_colour = "#E31B23")
 ```
 
-```{r seaquamat, fig.width = 10, fig.height = 6}
+```{r seaquamat, fig.width = 12, fig.height = 7}
 make_age_heatmap(plot_long, trial_name = "SEAQUAMAT", high_colour = "#0066CC")
+```
+
+
+```{r data, include = FALSE}
+# ---- Observed peripheral staging ----
+DATA_FILE <- "/Data/dat_all.csv"
+STAGES <- c("tring", "sring", "lring", "etroph", "mtroph", "ltroph", "schizont")
+
+# Load the original microscopy measurements
+observed <- fread(DATA_FILE)
+observed[, ID := as.character(ID)]
+
+# Calculate the total observed stage count
+observed[, total_stage := rowSums(.SD), .SDcols = STAGES]
+
+# Retain eligible staging measurements
+observed <- observed[total_stage >= 93 & total_stage <= 107]
+
+# Normalise observed stage proportions
+for (s in STAGES) {
+  observed[, (s) := 100 * get(s) / total_stage]
+}
+
+# Match the observed data to the hierarchical cohort
+order_data <- copy(patient_order_table)
+setnames(order_data, "trial", "Trial")
+
+observed <- merge(order_data[, .(ID, Trial)], observed[, c("ID", "Trial", STAGES), with = FALSE],
+                  by = c("ID", "Trial"), all.x = TRUE, sort = FALSE)
+
+# Check the cohort and stage proportions
+stopifnot(nrow(observed) == nrow(dat_all), !anyNA(observed[, ..STAGES]),
+          all(abs(rowSums(observed[, ..STAGES]) - 100) < 1e-6))
+```
+
+```{r orderings, include = FALSE}
+# ---- Order patients by observed mean developmental age ----
+# Midpoints of the seven developmental stage intervals (hours)
+stage_midpoints <- c(3, 11, 21, 28, 32, 36, 43)
+
+# Calculate descriptive mean developmental age from observed microscopy
+observed[, observed_mean_age := as.numeric(as.matrix(.SD) %*% stage_midpoints) / 100,
+         .SDcols = STAGES]
+
+# Create the patient ordering table
+observed_order <- observed[, .(ID, Trial, observed_mean_age)]
+
+# Order patients within each trial
+setorder(observed_order, Trial, observed_mean_age, ID)
+observed_order[, order_observed_mean := seq_len(.N), by = Trial]
+
+# Attach the ordering to the observed data
+observed <- merge(observed, observed_order[, .(ID, Trial, order_observed_mean)],
+                  by = c("ID", "Trial"), all.x = TRUE, sort = FALSE)
+
+# Check that each patient has a unique plotting position
+stopifnot(!anyNA(observed$order_observed_mean),
+          !anyDuplicated(observed[, .(Trial, order_observed_mean)]))
+```
+
+```{r equal, include = FALSE}
+# ---- Observed developmental stages: equal width columns ----
+observed_long <- melt(observed, id.vars = c("ID", "Trial", "order_observed_mean"),
+                      measure.vars = STAGES, variable.name = "stage", value.name = "percentage")
+
+# Assign each developmental stage an equal width column
+observed_long[, stage_index := match(stage, STAGES)]
+
+# Define rectangle boundaries
+observed_long[, `:=`(xmin = stage_index - 0.5, xmax = stage_index + 0.5,
+                     ymin = order_observed_mean - 0.5, ymax = order_observed_mean + 0.5)]
+
+# Common colour scale for AQUAMAT and SEAQUAMAT
+OBSERVED_FILL_MAX <- 100
+```
+
+```{r observed-plot, include = FALSE}
+# ---- Observed peripheral staging heatmap ----
+make_observed_heatmap <- function(dat, trial_name, high_colour) {
+  d <- copy(dat[Trial == trial_name])
+
+  ggplot(d) +
+
+    # Equal width developmental stage columns
+    geom_rect(aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = percentage),
+              colour = NA) +
+
+    # Stage boundaries
+    geom_vline(xintercept = seq(1.5, 6.5, by = 1), linewidth = 0.25, linetype = "dashed",
+               colour = "grey50") +
+
+    # Seven categorical stages
+    scale_x_continuous(limits = c(0.5, 7.5), breaks = 1:7,
+                       labels = c("Tiny\nrings", "Small\nrings", "Large\nrings", "Early\ntroph.",
+                                  "Mid\ntroph.", "Late\ntroph.", "Schizonts"),
+                       expand = c(0, 0),position = "top") +
+    scale_y_continuous(expand = c(0, 0)) +
+
+    # Shared percentage scale
+    scale_fill_gradient(low = "white", high = high_colour, limits = c(0, 100), trans = "sqrt",
+                        breaks = c(0, 5, 25, 50, 100),
+                        name = "Observed peripheral\nstage proportion (%)") +
+    labs(x = NULL, y = "Patients ordered by mean observed stage age") +
+    theme_bw(base_size = 12) +
+    theme(panel.grid = element_blank(),
+          axis.text.x = element_text(size = 12, lineheight = 0.9, hjust = 0.5),
+          axis.ticks.x = element_blank(), axis.text.y = element_blank(),
+          axis.ticks.y = element_blank(), axis.title.y = element_text(size = 11),
+          legend.position = "right", legend.title = element_text(size = 11),
+          legend.text = element_text(size = 10), plot.margin = margin(10, 10, 8, 8))
+}
+```
+
+```{r aquamat-observed, fig.width = 12, fig.height = 7}
+make_observed_heatmap(observed_long, trial_name = "AQUAMAT", high_colour = "#E31B23")
+```
+
+```{r seaquamat-observed, fig.width = 12, fig.height = 7}
+make_observed_heatmap(observed_long, trial_name = "SEAQUAMAT", high_colour = "#0066CC")
 ```
